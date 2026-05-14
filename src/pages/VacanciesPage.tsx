@@ -1,52 +1,124 @@
-import { useMemo } from 'react'
+import { useState, useMemo } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Home, Download, ArrowRight } from 'lucide-react'
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { Home, Download, ArrowRight, Plus, Pencil, Trash2 } from 'lucide-react'
+import { Card, CardContent } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { useVacancyStore } from '@/store/vacancyStore'
 import { usePropertyStore } from '@/store/propertyStore'
 import { useLeaseStore } from '@/store/leaseStore'
 import { fmtJPY, fmtDate } from '@/utils/formatters'
 import { cn } from '@/utils/cn'
+import { VacancyRecord, VacancyRecruitingMedia } from '@/types'
+
+const MEDIA_OPTIONS: VacancyRecruitingMedia[] = ['SUUMO', 'HOMES', 'at home', '仲介会社', 'その他']
+
+type FormData = Omit<VacancyRecord, 'id'>
+
+const EMPTY_FORM: FormData = {
+  propertyId: '',
+  unit: '',
+  vacancyStartDate: '',
+  expectedEndDate: '',
+  offeringRent: 0,
+  recruitingMedia: [],
+  previewCount: 0,
+  applicationCount: 0,
+  notes: '',
+}
 
 export default function VacanciesPage() {
   const navigate = useNavigate()
-  const { vacancies } = useVacancyStore()
+  const { vacancies, addVacancy, updateVacancy, deleteVacancy } = useVacancyStore()
   const { properties } = usePropertyStore()
   const { leases } = useLeaseStore()
 
+  const [dialogOpen, setDialogOpen] = useState(false)
+  const [editingId, setEditingId] = useState<string | null>(null)
+  const [form, setForm] = useState<FormData>(EMPTY_FORM)
+  const [deleteConfirmId, setDeleteConfirmId] = useState<string | null>(null)
+
   const propertyMap = useMemo(() => Object.fromEntries(properties.map(p => [p.id, p])), [properties])
 
-  // Enrich vacancies with property info and computed days
   const enriched = useMemo(() =>
     vacancies.map(v => {
       const prop = propertyMap[v.propertyId]
       const vacancyDays = Math.floor((Date.now() - new Date(v.vacancyStartDate).getTime()) / 86_400_000)
-      const monthlyLoss = v.offeringRent
-      const totalLoss = Math.round((vacancyDays / 30) * monthlyLoss)
-      return { ...v, prop, vacancyDays, monthlyLoss, totalLoss }
+      const totalLoss = Math.round((vacancyDays / 30) * v.offeringRent)
+      return { ...v, prop, vacancyDays, totalLoss }
     }).sort((a, b) => b.vacancyDays - a.vacancyDays),
     [vacancies, propertyMap]
   )
 
-  // Portfolio-wide vacancy summary
   const summary = useMemo(() => {
     const totalUnits = properties.reduce((s, p) => s + (p.totalUnits ?? p.ownedUnits ?? 1), 0)
-    const activeLeases = leases.filter(l => l.status === '契約中' || l.status === '退去予定').length
     const vacantUnits = vacancies.length
     const occupancyRate = totalUnits > 0 ? ((totalUnits - vacantUnits) / totalUnits) * 100 : 100
     const totalMonthlyLoss = vacancies.reduce((s, v) => s + v.offeringRent, 0)
     const totalLoss = enriched.reduce((s, v) => s + v.totalLoss, 0)
-    return { totalUnits, activeLeases, vacantUnits, occupancyRate, totalMonthlyLoss, totalLoss }
+    return { totalUnits, vacantUnits, occupancyRate, totalMonthlyLoss, totalLoss }
   }, [properties, leases, vacancies, enriched])
 
+  function openAdd() {
+    setEditingId(null)
+    setForm({ ...EMPTY_FORM, propertyId: properties[0]?.id ?? '' })
+    setDialogOpen(true)
+  }
+
+  function openEdit(v: (typeof enriched)[0]) {
+    setEditingId(v.id)
+    setForm({
+      propertyId: v.propertyId,
+      unit: v.unit ?? '',
+      vacancyStartDate: v.vacancyStartDate,
+      expectedEndDate: v.expectedEndDate ?? '',
+      offeringRent: v.offeringRent,
+      recruitingMedia: [...v.recruitingMedia],
+      previewCount: v.previewCount,
+      applicationCount: v.applicationCount,
+      notes: v.notes,
+    })
+    setDialogOpen(true)
+  }
+
+  function handleSave() {
+    const payload: FormData = {
+      ...form,
+      unit: form.unit || undefined,
+      expectedEndDate: form.expectedEndDate || undefined,
+    } as FormData
+    if (editingId) {
+      updateVacancy(editingId, payload)
+    } else {
+      addVacancy(payload)
+    }
+    setDialogOpen(false)
+  }
+
+  function handleDelete(id: string) {
+    deleteVacancy(id)
+    setDeleteConfirmId(null)
+  }
+
+  function toggleMedia(m: VacancyRecruitingMedia) {
+    setForm(f => ({
+      ...f,
+      recruitingMedia: f.recruitingMedia.includes(m)
+        ? f.recruitingMedia.filter(x => x !== m)
+        : [...f.recruitingMedia, m],
+    }))
+  }
+
   function handleExportCSV() {
-    const headers = ['物件名', '区画', '空室開始日', '空室日数', '募集賃料', '内見件数', '申込件数', '掲載媒体', '累計損失（概算）', '備考']
+    const headers = ['物件名', '区画', '空室開始日', '退去日または募集開始日', '空室日数', '募集賃料', '内見数', '申込数', '募集媒体', '累計損失（概算）', '募集メモ']
     const rows = enriched.map(v => [
       v.prop?.name ?? '',
       v.unit ?? '',
       v.vacancyStartDate,
+      v.expectedEndDate ?? '',
       v.vacancyDays,
       v.offeringRent,
       v.previewCount,
@@ -55,13 +127,17 @@ export default function VacanciesPage() {
       v.totalLoss,
       v.notes,
     ])
-    const csv = [headers, ...rows].map(r => r.join(',')).join('\n')
+    const csv = [headers, ...rows].map(r => r.map(c => `"${c}"`).join(',')).join('\n')
     const blob = new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8;' })
     const url = URL.createObjectURL(blob)
     const a = document.createElement('a')
     a.href = url; a.download = '空室管理レポート.csv'; a.click()
     URL.revokeObjectURL(url)
   }
+
+  const vacancyDaysForForm = form.vacancyStartDate
+    ? Math.max(0, Math.floor((Date.now() - new Date(form.vacancyStartDate).getTime()) / 86_400_000))
+    : 0
 
   return (
     <div className="space-y-4">
@@ -71,9 +147,14 @@ export default function VacanciesPage() {
           <Home size={16} className="text-gray-700" />
           <span className="text-sm font-semibold text-gray-800">空室管理</span>
         </div>
-        <Button size="sm" variant="outline" onClick={handleExportCSV} className="gap-1.5 text-xs">
-          <Download size={13} /> CSV出力
-        </Button>
+        <div className="flex items-center gap-2">
+          <Button size="sm" variant="outline" onClick={handleExportCSV} className="gap-1.5 text-xs">
+            <Download size={13} /> CSV出力
+          </Button>
+          <Button size="sm" onClick={openAdd} className="gap-1.5 text-xs">
+            <Plus size={13} /> 新規登録
+          </Button>
+        </div>
       </div>
 
       {/* Summary KPIs */}
@@ -105,7 +186,7 @@ export default function VacanciesPage() {
           <div className="text-center">
             <Home size={24} className="mx-auto mb-2 text-gray-300" />
             <p className="text-sm text-gray-400">空室情報がありません</p>
-            <p className="text-xs text-gray-300 mt-1">物件詳細の「空室管理」タブから登録できます</p>
+            <button onClick={openAdd} className="text-xs text-blue-600 mt-1 hover:underline">新規登録 →</button>
           </div>
         </div>
       ) : (
@@ -117,7 +198,7 @@ export default function VacanciesPage() {
             )}>
               <CardContent className="p-4">
                 <div className="flex items-start gap-4">
-                  {/* Vacancy badge */}
+                  {/* Days badge */}
                   <div className={cn(
                     'flex flex-col items-center justify-center rounded-lg p-2.5 min-w-[64px] text-center',
                     v.vacancyDays > 180 ? 'bg-red-50' : v.vacancyDays > 90 ? 'bg-amber-50' : 'bg-gray-50'
@@ -126,7 +207,7 @@ export default function VacanciesPage() {
                       'text-2xl font-black leading-none',
                       v.vacancyDays > 180 ? 'text-red-600' : v.vacancyDays > 90 ? 'text-amber-600' : 'text-gray-600'
                     )}>{v.vacancyDays}</p>
-                    <p className="text-[10px] text-gray-400 mt-0.5">日間空室</p>
+                    <p className="text-[10px] text-gray-400 mt-0.5">空室日数</p>
                   </div>
 
                   {/* Main info */}
@@ -137,7 +218,8 @@ export default function VacanciesPage() {
                           {v.prop?.name ?? '—'}{v.unit ? ` / ${v.unit}` : ''}
                         </p>
                         <p className="text-[10px] text-gray-400 mt-0.5">
-                          {v.prop?.category} · {v.prop?.prefecture} · 空室開始: {fmtDate(v.vacancyStartDate)}
+                          {v.prop?.category} · {v.prop?.prefecture} · 空室開始日: {fmtDate(v.vacancyStartDate)}
+                          {v.expectedEndDate && ` · 退去日または募集開始日: ${fmtDate(v.expectedEndDate)}`}
                         </p>
                       </div>
                       <Badge
@@ -154,15 +236,15 @@ export default function VacanciesPage() {
                         <p className="font-semibold text-blue-700">{fmtJPY(v.offeringRent)}/月</p>
                       </div>
                       <div>
-                        <p className="text-gray-400 mb-0.5">内見件数</p>
+                        <p className="text-gray-400 mb-0.5">内見数</p>
                         <p className="font-semibold">{v.previewCount}件</p>
                       </div>
                       <div>
-                        <p className="text-gray-400 mb-0.5">申込件数</p>
+                        <p className="text-gray-400 mb-0.5">申込数</p>
                         <p className="font-semibold">{v.applicationCount}件</p>
                       </div>
                       <div>
-                        <p className="text-gray-400 mb-0.5">掲載媒体</p>
+                        <p className="text-gray-400 mb-0.5">募集媒体</p>
                         <div className="flex flex-wrap gap-1">
                           {v.recruitingMedia.map(m => (
                             <Badge key={m} variant="outline" className="text-[9px]">{m}</Badge>
@@ -176,17 +258,34 @@ export default function VacanciesPage() {
                     </div>
 
                     {v.notes && (
-                      <p className="text-[11px] text-gray-500 mt-2 bg-gray-50 rounded px-2 py-1.5">{v.notes}</p>
+                      <div className="mt-2">
+                        <p className="text-[10px] text-gray-400 mb-0.5">募集メモ</p>
+                        <p className="text-[11px] text-gray-500 bg-gray-50 rounded px-2 py-1.5">{v.notes}</p>
+                      </div>
                     )}
                   </div>
 
-                  {/* Navigate to property */}
-                  <button
-                    onClick={() => navigate(`/properties/${v.propertyId}`)}
-                    className="shrink-0 p-1.5 rounded hover:bg-gray-100 text-gray-400 hover:text-gray-700 transition-colors"
-                    title="物件詳細">
-                    <ArrowRight size={15} />
-                  </button>
+                  {/* Actions */}
+                  <div className="shrink-0 flex flex-col gap-1">
+                    <button
+                      onClick={() => navigate(`/properties/${v.propertyId}`)}
+                      className="p-1.5 rounded hover:bg-gray-100 text-gray-400 hover:text-gray-700 transition-colors"
+                      title="物件詳細">
+                      <ArrowRight size={15} />
+                    </button>
+                    <button
+                      onClick={() => openEdit(v)}
+                      className="p-1.5 rounded hover:bg-blue-50 text-gray-400 hover:text-blue-600 transition-colors"
+                      title="編集">
+                      <Pencil size={14} />
+                    </button>
+                    <button
+                      onClick={() => setDeleteConfirmId(v.id)}
+                      className="p-1.5 rounded hover:bg-red-50 text-gray-400 hover:text-red-600 transition-colors"
+                      title="削除">
+                      <Trash2 size={14} />
+                    </button>
+                  </div>
                 </div>
               </CardContent>
             </Card>
@@ -194,12 +293,160 @@ export default function VacanciesPage() {
         </div>
       )}
 
-      {/* Hint for adding vacancies */}
-      <div className="flex items-center gap-2 bg-blue-50 border border-blue-100 rounded-lg p-3 text-xs text-blue-700">
-        <Home size={13} className="shrink-0" />
-        <span>空室情報の追加・編集は各物件詳細の「空室管理」タブから行えます。</span>
-        <button onClick={() => navigate('/properties')} className="ml-auto underline shrink-0">物件一覧へ →</button>
-      </div>
+      {/* Add/Edit Dialog */}
+      <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
+        <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle className="text-sm">{editingId ? '空室情報を編集' : '空室情報を新規登録'}</DialogTitle>
+          </DialogHeader>
+          <div className="space-y-4 pt-2 text-xs">
+            {/* 物件 */}
+            <div className="space-y-1">
+              <Label className="text-xs">物件</Label>
+              <select
+                value={form.propertyId}
+                onChange={e => setForm(f => ({ ...f, propertyId: e.target.value }))}
+                className="w-full h-8 px-2 border border-gray-200 rounded text-xs bg-white">
+                {properties.map(p => (
+                  <option key={p.id} value={p.id}>{p.name}</option>
+                ))}
+              </select>
+            </div>
+
+            {/* 区画 */}
+            <div className="space-y-1">
+              <Label className="text-xs">区画（任意）</Label>
+              <Input
+                value={form.unit}
+                onChange={e => setForm(f => ({ ...f, unit: e.target.value }))}
+                placeholder="例: 101号室"
+                className="h-8 text-xs" />
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              {/* 空室開始日 */}
+              <div className="space-y-1">
+                <Label className="text-xs">空室開始日</Label>
+                <Input
+                  type="date"
+                  value={form.vacancyStartDate}
+                  onChange={e => setForm(f => ({ ...f, vacancyStartDate: e.target.value }))}
+                  className="h-8 text-xs" />
+              </div>
+
+              {/* 退去日または募集開始日 */}
+              <div className="space-y-1">
+                <Label className="text-xs">退去日または募集開始日（任意）</Label>
+                <Input
+                  type="date"
+                  value={form.expectedEndDate}
+                  onChange={e => setForm(f => ({ ...f, expectedEndDate: e.target.value }))}
+                  className="h-8 text-xs" />
+              </div>
+            </div>
+
+            {/* 空室日数（自動計算） */}
+            {form.vacancyStartDate && (
+              <div className="bg-gray-50 rounded p-2 text-xs flex items-center gap-2">
+                <span className="text-gray-500">空室日数（自動計算）:</span>
+                <span className="font-bold text-gray-800">{vacancyDaysForForm}日</span>
+              </div>
+            )}
+
+            {/* 募集賃料 */}
+            <div className="space-y-1">
+              <Label className="text-xs">募集賃料（円/月）</Label>
+              <Input
+                type="number"
+                value={form.offeringRent || ''}
+                onChange={e => setForm(f => ({ ...f, offeringRent: Number(e.target.value) }))}
+                placeholder="例: 150000"
+                className="h-8 text-xs" />
+            </div>
+
+            {/* 募集媒体 */}
+            <div className="space-y-1">
+              <Label className="text-xs">募集媒体</Label>
+              <div className="flex flex-wrap gap-2">
+                {MEDIA_OPTIONS.map(m => (
+                  <button
+                    key={m}
+                    type="button"
+                    onClick={() => toggleMedia(m)}
+                    className={cn(
+                      'px-2.5 py-1 rounded-full text-xs border transition-colors',
+                      form.recruitingMedia.includes(m)
+                        ? 'bg-blue-600 text-white border-blue-600'
+                        : 'bg-white text-gray-600 border-gray-200 hover:border-gray-400'
+                    )}>
+                    {m}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              {/* 内見数 */}
+              <div className="space-y-1">
+                <Label className="text-xs">内見数</Label>
+                <Input
+                  type="number"
+                  min={0}
+                  value={form.previewCount}
+                  onChange={e => setForm(f => ({ ...f, previewCount: Number(e.target.value) }))}
+                  className="h-8 text-xs" />
+              </div>
+
+              {/* 申込数 */}
+              <div className="space-y-1">
+                <Label className="text-xs">申込数</Label>
+                <Input
+                  type="number"
+                  min={0}
+                  value={form.applicationCount}
+                  onChange={e => setForm(f => ({ ...f, applicationCount: Number(e.target.value) }))}
+                  className="h-8 text-xs" />
+              </div>
+            </div>
+
+            {/* 募集メモ */}
+            <div className="space-y-1">
+              <Label className="text-xs">募集メモ（条件変更履歴等）</Label>
+              <textarea
+                value={form.notes}
+                onChange={e => setForm(f => ({ ...f, notes: e.target.value }))}
+                rows={3}
+                placeholder="条件変更履歴、内見所感など..."
+                className="w-full px-3 py-2 border border-gray-200 rounded text-xs resize-none focus:outline-none focus:ring-1 focus:ring-blue-500" />
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2">
+              <Button size="sm" variant="outline" onClick={() => setDialogOpen(false)} className="text-xs">キャンセル</Button>
+              <Button
+                size="sm"
+                onClick={handleSave}
+                disabled={!form.propertyId || !form.vacancyStartDate || form.offeringRent <= 0}
+                className="text-xs">
+                {editingId ? '更新' : '登録'}
+              </Button>
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      {/* Delete confirm dialog */}
+      <Dialog open={deleteConfirmId !== null} onOpenChange={() => setDeleteConfirmId(null)}>
+        <DialogContent className="max-w-sm">
+          <DialogHeader>
+            <DialogTitle className="text-sm">空室情報を削除しますか？</DialogTitle>
+          </DialogHeader>
+          <p className="text-xs text-gray-500 mt-1">この操作は取り消せません。</p>
+          <div className="flex justify-end gap-2 mt-4">
+            <Button size="sm" variant="outline" onClick={() => setDeleteConfirmId(null)} className="text-xs">キャンセル</Button>
+            <Button size="sm" variant="destructive" onClick={() => handleDelete(deleteConfirmId!)} className="text-xs">削除</Button>
+          </div>
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }

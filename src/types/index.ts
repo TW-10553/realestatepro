@@ -63,6 +63,21 @@ export interface Property {
   bookValue: number
   depreciationYearly: number
   remarks: string
+  memo?: string                  // 物件メモ（運用上の覚書・申し送り等）
+}
+
+// 物件タスク
+export type TaskPriority = 'high' | 'medium' | 'low'
+
+export interface PropertyTask {
+  id: string
+  propertyId: string
+  title: string
+  description?: string
+  dueDate?: string
+  priority: TaskPriority
+  completed: boolean
+  createdAt: string
 }
 
 export type LeaseStatus = '契約中' | '退去予定' | '退去済' | '空室'

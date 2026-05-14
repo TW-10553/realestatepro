@@ -1,0 +1,52 @@
+import { PropertyTask } from '../types'
+
+export const mockTasks: PropertyTask[] = [
+  {
+    id: 'task-001',
+    propertyId: 'prop-001',
+    title: '更新契約書のドラフト作成',
+    description: '山田様の更新契約書を作成し、内容確認のメールを送付する',
+    dueDate: '2026-05-30',
+    priority: 'high',
+    completed: false,
+    createdAt: '2026-05-01',
+  },
+  {
+    id: 'task-002',
+    propertyId: 'prop-002',
+    title: '403号室の募集条件見直し',
+    description: '内見数が伸びないため、賃料・条件を見直して募集媒体に再掲載',
+    dueDate: '2026-05-20',
+    priority: 'medium',
+    completed: false,
+    createdAt: '2026-04-28',
+  },
+  {
+    id: 'task-003',
+    propertyId: 'prop-002',
+    title: '固定資産税の支払い手続き',
+    dueDate: '2026-06-30',
+    priority: 'high',
+    completed: false,
+    createdAt: '2026-05-10',
+  },
+  {
+    id: 'task-004',
+    propertyId: 'prop-003',
+    title: '4階テナント募集の進捗確認',
+    description: '飲食・物販系のテナント候補と接触状況をブローカーに確認',
+    dueDate: '2026-05-25',
+    priority: 'medium',
+    completed: false,
+    createdAt: '2026-05-05',
+  },
+  {
+    id: 'task-005',
+    propertyId: 'prop-001',
+    title: '火災保険の更新確認',
+    dueDate: '2026-04-30',
+    priority: 'low',
+    completed: true,
+    createdAt: '2026-04-01',
+  },
+]

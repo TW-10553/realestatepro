@@ -1,6 +1,6 @@
 import { useState, useMemo } from 'react'
 import { useParams, useNavigate, Navigate } from 'react-router-dom'
-import { ArrowLeft, Edit2, Save, Trash2, Building2, FileText, Wrench, FolderOpen, X, Home, User, Paperclip, Phone, Mail } from 'lucide-react'
+import { ArrowLeft, Edit2, Save, Trash2, Building2, FileText, Wrench, FolderOpen, X, Home, User, Paperclip, Phone, Mail, ClipboardList, Plus, Calendar, CheckCircle2 } from 'lucide-react'
 import * as Tabs from '@radix-ui/react-tabs'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
@@ -15,11 +15,12 @@ import { useLeaseStore } from '@/store/leaseStore'
 import { useRepairStore } from '@/store/repairStore'
 import { useDocumentStore } from '@/store/documentStore'
 import { useVacancyStore } from '@/store/vacancyStore'
+import { useTaskStore } from '@/store/taskStore'
 import { calcMonthlyNOI, calcMonthlyCF, calcMonthlyTotalIncome, calcMonthlyOpex } from '@/utils/calculators'
-import { fmtJPY, fmtPct, fmtDate, fmtCurrency } from '@/utils/formatters'
+import { fmtJPY, fmtPct, fmtDate, fmtCurrency, daysUntil } from '@/utils/formatters'
 import {
   Property, PropertyCategory, PropertyStatus, PropertyLocation,
-  PropertyStructure, RightsType, ManagementType, CurrencyCode,
+  PropertyStructure, RightsType, ManagementType, CurrencyCode, TaskPriority,
 } from '@/types'
 import { cn } from '@/utils/cn'
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts'
@@ -57,6 +58,7 @@ export default function PropertyDetailPage() {
   const { getByProperty: getRepairs } = useRepairStore()
   const { getByProperty: getDocs } = useDocumentStore()
   const { getByProperty: getVacancies } = useVacancyStore()
+  const { getByProperty: getTasks, addTask, toggleTask, deleteTask } = useTaskStore()
 
   const isNew = id === 'new'
   const property = isNew ? null : properties.find(p => p.id === id)
@@ -72,6 +74,7 @@ export default function PropertyDetailPage() {
   const repairs = isNew ? [] : getRepairs(id!)
   const docs = isNew ? [] : getDocs(id!)
   const vacancies = isNew ? [] : getVacancies(id!)
+  const tasks = isNew ? [] : getTasks(id!)
 
   const trend = useMemo(() => financials.map(f => ({
     label: `${f.month}月`,
@@ -87,6 +90,28 @@ export default function PropertyDetailPage() {
   const netYield = (property?.acquisitionCostJPY ?? 0) > 0
     ? (annualNOI / property!.acquisitionCostJPY) * 100
     : 0
+
+  // 一画面要約: aggregate key facts (spec 23. 初期版完成イメージ)
+  const summary = useMemo(() => {
+    const activeLeases = propertyLeases.filter(l => l.status === '契約中' || l.status === '退去予定')
+    const nextExpiry = activeLeases
+      .map(l => l.endDate)
+      .sort()[0]
+    const tenantNames = activeLeases.map(l => l.tenantName)
+    const pendingRepairs = repairs.filter(r => r.status === 'planned' || r.status === 'in_progress').length
+    const openTasks = tasks.filter(t => !t.completed).length
+    return {
+      monthlyIncome: recentFin ? calcMonthlyTotalIncome(recentFin) : 0,
+      monthlyOpex:   recentFin ? calcMonthlyOpex(recentFin) : 0,
+      monthlyCF:     recentFin ? calcMonthlyCF(recentFin) : 0,
+      nextExpiry,
+      tenantNames,
+      activeLeaseCount: activeLeases.length,
+      pendingRepairs,
+      docsCount: docs.length,
+      openTasks,
+    }
+  }, [propertyLeases, repairs, docs, tasks, recentFin])
 
   function upd<K extends keyof Omit<Property, 'id'>>(field: K, value: Property[K]) {
     setForm(f => ({ ...f, [field]: value }))
@@ -161,6 +186,87 @@ export default function PropertyDetailPage() {
         </div>
       </div>
 
+      {/* 一画面要約 (spec 23. 初期版完成イメージ) */}
+      {!isNew && !editing && property && (
+        <Card className="border-blue-100 bg-gradient-to-br from-blue-50/30 to-white">
+          <CardContent className="p-4">
+            <p className="text-[10px] font-semibold uppercase tracking-wide text-blue-600 mb-3">一画面要約</p>
+            <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-3 text-xs">
+              {/* 取得価格 */}
+              <SummaryItem
+                label="取得価格"
+                value={fmtJPY(property.acquisitionCostJPY)}
+                sub={property.acquisitionDate ? fmtDate(property.acquisitionDate) : undefined}
+                color="text-slate-800"
+              />
+              {/* 月次収入 */}
+              <SummaryItem
+                label="月次収入"
+                value={recentFin ? fmtJPY(summary.monthlyIncome) : '—'}
+                sub={recentFin ? `${recentFin.year}年${recentFin.month}月実績` : 'データなし'}
+                color="text-blue-700"
+              />
+              {/* 月次支出 */}
+              <SummaryItem
+                label="月次支出"
+                value={recentFin ? fmtJPY(summary.monthlyOpex) : '—'}
+                sub={recentFin ? '運営費用合計' : 'データなし'}
+                color="text-red-700"
+              />
+              {/* 月次CF（実際に残るお金） */}
+              <SummaryItem
+                label="月次CF（実残）"
+                value={recentFin ? fmtJPY(summary.monthlyCF) : '—'}
+                sub="収入−支出−ローン"
+                color={summary.monthlyCF >= 0 ? 'text-violet-700' : 'text-red-600'}
+              />
+              {/* 実質利回り */}
+              <SummaryItem
+                label="実質利回り"
+                value={financials.length ? fmtPct(netYield) : '—'}
+                sub="年間NOI ÷ 取得価格"
+                color="text-orange-700"
+              />
+              {/* 入居者 */}
+              <SummaryItem
+                label="入居者"
+                value={summary.activeLeaseCount > 0 ? `${summary.activeLeaseCount}名` : '空室'}
+                sub={summary.tenantNames.length ? summary.tenantNames.slice(0, 2).join('・').slice(0, 18) : '—'}
+                color={summary.activeLeaseCount > 0 ? 'text-emerald-700' : 'text-amber-600'}
+              />
+              {/* 契約満了 */}
+              <SummaryItem
+                label="次の契約満了"
+                value={summary.nextExpiry ? fmtDate(summary.nextExpiry) : '—'}
+                sub={summary.nextExpiry ? `あと${daysUntil(summary.nextExpiry)}日` : 'アクティブ契約なし'}
+                color={summary.nextExpiry && daysUntil(summary.nextExpiry) <= 90 ? 'text-amber-700' : 'text-gray-700'}
+              />
+              {/* 修繕 */}
+              <SummaryItem
+                label="修繕履歴"
+                value={`${repairs.length}件`}
+                sub={summary.pendingRepairs > 0 ? `対応中 ${summary.pendingRepairs}件` : '対応中なし'}
+                color={summary.pendingRepairs > 0 ? 'text-amber-700' : 'text-gray-700'}
+              />
+              {/* 書類 */}
+              <SummaryItem
+                label="書類"
+                value={`${summary.docsCount}件`}
+                sub="ドキュメントタブ"
+                color="text-gray-700"
+              />
+              {/* タスク */}
+              <SummaryItem
+                label="タスク"
+                value={summary.openTasks > 0 ? `${summary.openTasks}件 未完了` : '完了済み'}
+                sub={tasks.length > 0 ? `合計 ${tasks.length}件` : '—'}
+                color={summary.openTasks > 0 ? 'text-blue-700' : 'text-emerald-700'}
+              />
+            </div>
+          </CardContent>
+        </Card>
+      )}
+
       {/* Tabs */}
       <Tabs.Root defaultValue="info" className="w-full">
         <Tabs.List className="flex border-b border-gray-200 gap-0 overflow-x-auto">
@@ -172,6 +278,7 @@ export default function PropertyDetailPage() {
             { value: 'vacancies', label: `空室管理 (${vacancies.length})`, icon: Home },
             { value: 'repairs',   label: `修繕履歴 (${repairs.length})`, icon: Wrench },
             { value: 'docs',      label: `ドキュメント (${docs.length})`, icon: FolderOpen },
+            { value: 'notes',     label: `メモ・タスク${tasks.length ? ` (${summary.openTasks})` : ''}`, icon: ClipboardList },
           ].filter(t => !isNew || t.value === 'info' || t.value === 'purchase' || t.value === 'finance').map(tab => (
             <Tabs.Trigger key={tab.value} value={tab.value}
               className={cn(
@@ -574,11 +681,14 @@ export default function PropertyDetailPage() {
                         <div className="flex items-start justify-between">
                           <div>
                             <p className="text-sm font-semibold text-gray-900">{v.unit ?? '全体'}</p>
-                            <p className="text-[10px] text-gray-400 mt-0.5">空室開始: {fmtDate(v.vacancyStartDate)}</p>
+                            <p className="text-[10px] text-gray-400 mt-0.5">
+                              空室開始日: {fmtDate(v.vacancyStartDate)}
+                              {v.expectedEndDate && ` · 退去日または募集開始日: ${fmtDate(v.expectedEndDate)}`}
+                            </p>
                           </div>
                           <Badge variant={vacancyDays > 180 ? 'destructive' : vacancyDays > 90 ? 'warning' : 'secondary'}
                             className="text-[9px]">
-                            空室 {vacancyDays}日
+                            空室日数 {vacancyDays}日
                           </Badge>
                         </div>
                         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
@@ -587,15 +697,15 @@ export default function PropertyDetailPage() {
                             <p className="font-semibold text-blue-700">{fmtJPY(v.offeringRent)}/月</p>
                           </div>
                           <div>
-                            <p className="text-gray-400 mb-0.5">内見件数</p>
+                            <p className="text-gray-400 mb-0.5">内見数</p>
                             <p className="font-semibold">{v.previewCount}件</p>
                           </div>
                           <div>
-                            <p className="text-gray-400 mb-0.5">申込件数</p>
+                            <p className="text-gray-400 mb-0.5">申込数</p>
                             <p className="font-semibold">{v.applicationCount}件</p>
                           </div>
                           <div>
-                            <p className="text-gray-400 mb-0.5">掲載媒体</p>
+                            <p className="text-gray-400 mb-0.5">募集媒体</p>
                             <div className="flex flex-wrap gap-1">
                               {v.recruitingMedia.map(m => (
                                 <Badge key={m} variant="outline" className="text-[9px]">{m}</Badge>
@@ -604,7 +714,10 @@ export default function PropertyDetailPage() {
                           </div>
                         </div>
                         {v.notes && (
-                          <p className="text-[11px] text-gray-500 bg-gray-50 rounded p-2">{v.notes}</p>
+                          <div>
+                            <p className="text-[10px] text-gray-400 mb-0.5">募集メモ</p>
+                            <p className="text-[11px] text-gray-500 bg-gray-50 rounded p-2">{v.notes}</p>
+                          </div>
                         )}
                       </div>
                     )
@@ -650,6 +763,20 @@ export default function PropertyDetailPage() {
               )}
             </CardContent>
           </Card>
+        </Tabs.Content>
+
+        {/* メモ・タスク */}
+        <Tabs.Content value="notes" className="pt-4">
+          <NotesTasksTab
+            property={property!}
+            tasks={tasks}
+            onUpdateMemo={memo => updateProperty(id!, { memo })}
+            onAddTask={(title, description, dueDate, priority) =>
+              addTask({ propertyId: id!, title, description, dueDate, priority, completed: false })
+            }
+            onToggleTask={toggleTask}
+            onDeleteTask={deleteTask}
+          />
         </Tabs.Content>
 
         {/* ドキュメント */}
@@ -795,6 +922,198 @@ function MetricCard({ label, value, color }: { label: string; value: string; col
     <div className="bg-gray-50 rounded-lg p-3 text-center">
       <p className="text-[10px] text-gray-400 mb-1">{label}</p>
       <p className={cn('text-sm font-bold', colorMap[color])}>{value}</p>
+    </div>
+  )
+}
+
+function SummaryItem({ label, value, sub, color }: {
+  label: string; value: string; sub?: string; color: string
+}) {
+  return (
+    <div className="bg-white rounded-md border border-gray-100 px-3 py-2.5">
+      <p className="text-[10px] text-gray-400 mb-0.5">{label}</p>
+      <p className={cn('text-sm font-bold leading-tight', color)}>{value}</p>
+      {sub && <p className="text-[10px] text-gray-400 mt-0.5 truncate">{sub}</p>}
+    </div>
+  )
+}
+
+/* ---------- メモ・タスクタブ ---------- */
+function NotesTasksTab({
+  property, tasks, onUpdateMemo, onAddTask, onToggleTask, onDeleteTask,
+}: {
+  property: Property
+  tasks: import('@/types').PropertyTask[]
+  onUpdateMemo: (memo: string) => void
+  onAddTask: (title: string, description: string | undefined, dueDate: string | undefined, priority: TaskPriority) => void
+  onToggleTask: (id: string) => void
+  onDeleteTask: (id: string) => void
+}) {
+  const [memoDraft, setMemoDraft] = useState(property.memo ?? '')
+  const [memoDirty, setMemoDirty] = useState(false)
+
+  const [newTitle, setNewTitle] = useState('')
+  const [newDescription, setNewDescription] = useState('')
+  const [newDueDate, setNewDueDate] = useState('')
+  const [newPriority, setNewPriority] = useState<TaskPriority>('medium')
+  const [showForm, setShowForm] = useState(false)
+
+  function saveMemo() {
+    onUpdateMemo(memoDraft)
+    setMemoDirty(false)
+  }
+
+  function submitTask() {
+    if (!newTitle.trim()) return
+    onAddTask(newTitle.trim(), newDescription.trim() || undefined, newDueDate || undefined, newPriority)
+    setNewTitle(''); setNewDescription(''); setNewDueDate(''); setNewPriority('medium')
+    setShowForm(false)
+  }
+
+  const priorityColor: Record<TaskPriority, string> = {
+    high:   'bg-red-50 text-red-700 border-red-200',
+    medium: 'bg-amber-50 text-amber-700 border-amber-200',
+    low:    'bg-gray-50 text-gray-600 border-gray-200',
+  }
+  const priorityLabel: Record<TaskPriority, string> = { high: '高', medium: '中', low: '低' }
+
+  return (
+    <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+      {/* メモ */}
+      <Card>
+        <CardHeader className="pb-2 flex flex-row items-center justify-between">
+          <CardTitle className="text-sm">メモ</CardTitle>
+          {memoDirty && (
+            <Button size="sm" onClick={saveMemo} className="h-7 text-xs gap-1">
+              <Save size={12} /> 保存
+            </Button>
+          )}
+        </CardHeader>
+        <CardContent>
+          <Textarea
+            value={memoDraft}
+            onChange={e => { setMemoDraft(e.target.value); setMemoDirty(true) }}
+            placeholder="運用上の覚書、申し送り、購入時の経緯、テナント対応履歴など自由に記入..."
+            className="text-xs min-h-[280px] resize-y"
+          />
+          {!memoDirty && memoDraft && (
+            <p className="text-[10px] text-gray-400 mt-1.5">保存済み — 編集すると保存ボタンが表示されます</p>
+          )}
+          {!memoDraft && (
+            <p className="text-[10px] text-gray-400 mt-1.5">メモはまだ空です</p>
+          )}
+        </CardContent>
+      </Card>
+
+      {/* タスク */}
+      <Card>
+        <CardHeader className="pb-2 flex flex-row items-center justify-between">
+          <CardTitle className="text-sm">タスク ({tasks.filter(t => !t.completed).length} 件 未完了)</CardTitle>
+          <Button size="sm" onClick={() => setShowForm(s => !s)} className="h-7 text-xs gap-1">
+            <Plus size={12} /> 新規
+          </Button>
+        </CardHeader>
+        <CardContent className="space-y-2.5">
+          {showForm && (
+            <div className="bg-blue-50 border border-blue-100 rounded p-2.5 space-y-2">
+              <Input
+                value={newTitle}
+                onChange={e => setNewTitle(e.target.value)}
+                placeholder="タスク名 *"
+                className="h-8 text-xs" />
+              <Textarea
+                value={newDescription}
+                onChange={e => setNewDescription(e.target.value)}
+                placeholder="詳細（任意）"
+                className="text-xs min-h-[48px] resize-none" />
+              <div className="grid grid-cols-2 gap-2">
+                <Input
+                  type="date"
+                  value={newDueDate}
+                  onChange={e => setNewDueDate(e.target.value)}
+                  className="h-8 text-xs" />
+                <Select value={newPriority} onValueChange={v => setNewPriority(v as TaskPriority)}>
+                  <SelectTrigger className="h-8 text-xs"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="high"   className="text-xs">優先度: 高</SelectItem>
+                    <SelectItem value="medium" className="text-xs">優先度: 中</SelectItem>
+                    <SelectItem value="low"    className="text-xs">優先度: 低</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="flex gap-2 justify-end">
+                <Button size="sm" variant="outline" onClick={() => setShowForm(false)} className="h-7 text-xs">キャンセル</Button>
+                <Button size="sm" onClick={submitTask} disabled={!newTitle.trim()} className="h-7 text-xs">追加</Button>
+              </div>
+            </div>
+          )}
+
+          {tasks.length === 0 && !showForm && (
+            <div className="text-center py-6 text-xs text-gray-400">
+              タスクがありません
+            </div>
+          )}
+
+          {tasks.map(t => {
+            const days = t.dueDate ? daysUntil(t.dueDate) : null
+            return (
+              <div
+                key={t.id}
+                className={cn(
+                  'flex items-start gap-2.5 p-2.5 rounded-md border transition-colors',
+                  t.completed ? 'bg-gray-50 border-gray-100 opacity-60' : 'bg-white border-gray-200 hover:border-blue-200'
+                )}>
+                <button
+                  onClick={() => onToggleTask(t.id)}
+                  className={cn(
+                    'shrink-0 w-4 h-4 rounded border-2 flex items-center justify-center mt-0.5 transition-colors',
+                    t.completed ? 'bg-emerald-500 border-emerald-500' : 'border-gray-300 hover:border-emerald-400'
+                  )}>
+                  {t.completed && <CheckCircle2 size={11} className="text-white" />}
+                </button>
+                <div className="flex-1 min-w-0">
+                  <div className="flex items-start gap-2">
+                    <p className={cn('text-xs font-medium flex-1', t.completed && 'line-through text-gray-400')}>
+                      {t.title}
+                    </p>
+                    <Badge className={cn('text-[9px] shrink-0', priorityColor[t.priority])} variant="outline">
+                      {priorityLabel[t.priority]}
+                    </Badge>
+                  </div>
+                  {t.description && (
+                    <p className="text-[11px] text-gray-500 mt-0.5">{t.description}</p>
+                  )}
+                  {t.dueDate && (
+                    <div className="flex items-center gap-1 mt-1">
+                      <Calendar size={9} className="text-gray-400" />
+                      <span className={cn(
+                        'text-[10px]',
+                        t.completed ? 'text-gray-400'
+                        : days !== null && days < 0 ? 'text-red-600 font-semibold'
+                        : days !== null && days <= 7 ? 'text-amber-600 font-medium'
+                        : 'text-gray-500'
+                      )}>
+                        期限 {fmtDate(t.dueDate)}
+                        {!t.completed && days !== null && (
+                          <span className="ml-1">
+                            {days < 0 ? `(${Math.abs(days)}日経過)` : days === 0 ? '(本日)' : `(あと${days}日)`}
+                          </span>
+                        )}
+                      </span>
+                    </div>
+                  )}
+                </div>
+                <button
+                  onClick={() => onDeleteTask(t.id)}
+                  className="shrink-0 p-1 rounded text-gray-300 hover:text-red-500 hover:bg-red-50 transition-colors"
+                  title="削除">
+                  <Trash2 size={11} />
+                </button>
+              </div>
+            )
+          })}
+        </CardContent>
+      </Card>
     </div>
   )
 }
