@@ -1,8 +1,0 @@
-export { mockProperties } from './properties'
-export { mockLeases } from './leases'
-export { mockFinancials } from './financials'
-export { mockRepairs } from './repairs'
-export { mockDocuments } from './documents'
-export { mockNotifications } from './notifications'
-export { mockVacancies } from './vacancies'
-export { mockTasks } from './tasks'

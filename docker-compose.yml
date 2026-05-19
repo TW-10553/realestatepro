@@ -1,0 +1,33 @@
+version: "3.9"
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: phase1-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: phase1
+      POSTGRES_PASSWORD: phase1
+      POSTGRES_DB: phase1
+    ports:
+      - "5432:5432"
+    volumes:
+      - phase1_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U phase1 -d phase1"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    container_name: phase1-redis
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+    volumes:
+      - phase1_redisdata:/data
+
+volumes:
+  phase1_pgdata:
+  phase1_redisdata:

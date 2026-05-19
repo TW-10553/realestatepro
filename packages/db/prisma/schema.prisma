@@ -1,0 +1,520 @@
+// Real estate management — Phase 1 backend schema.
+// Money: Decimal(18, 2). Timestamps: timestamptz (UTC, displayed JST).
+// Soft delete via deletedAt on entity tables.
+
+generator client {
+  provider        = "prisma-client-js"
+  previewFeatures = ["fullTextSearch"]
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ─────────────────────────────────────────────────────────────
+// Enums
+// ─────────────────────────────────────────────────────────────
+
+enum UserRole {
+  admin
+  asset_manager
+  pm
+  viewer
+}
+
+enum CurrencyCode {
+  JPY
+  USD
+  AUD
+  THB
+  EUR
+  SGD
+}
+
+enum PropertyCategory {
+  KUBUN_MANSION       // 区分マンション
+  ITTO_MANSION        // 一棟マンション
+  KODATE              // 戸建
+  TENPO               // 店舗
+  JIMUSHO             // 事務所
+  HOTEL_CONDO         // ホテルコンド
+  SHAIN_RYO           // 社員寮
+}
+
+enum PropertyLocation {
+  DOMESTIC            // 国内
+  OVERSEAS            // 海外
+}
+
+enum PropertyStatus {
+  HOLDING             // 保有中
+  HAS_VACANCY         // 空室あり
+  SOLD                // 売却済
+  RENOVATING          // 改修中
+  PURCHASE_PLANNED    // 購入予定
+  UNDER_REVIEW        // 検討中
+  FOR_SALE            // 売却検討中
+}
+
+enum PropertyStructure {
+  RC
+  SRC
+  WOOD
+  STEEL
+  LIGHT_STEEL
+  OTHER
+}
+
+enum RightsType {
+  OWNERSHIP
+  SECTIONAL
+  LEASEHOLD
+  FIXED_TERM_LEASEHOLD
+}
+
+enum ManagementType {
+  SELF
+  OUTSOURCED
+  HOTEL
+  SUBLEASE
+}
+
+enum LeaseStatus {
+  ACTIVE              // 契約中
+  MOVE_OUT_PLANNED    // 退去予定
+  MOVED_OUT           // 退去済
+  VACANT              // 空室
+  NEGOTIATING         // 交渉中
+  APPLIED             // 申込有
+  CONFIRMED           // 確定
+  CORPORATE_HOUSING   // 社宅
+}
+
+enum TenantType {
+  INDIVIDUAL
+  CORPORATE
+}
+
+enum RepairCategory {
+  EQUIPMENT_REPAIR
+  EXTERIOR_ROOF
+  INTERIOR
+  EQUIPMENT_REPLACE
+  CLEANING
+  EMERGENCY
+  OTHER
+}
+
+enum RepairStatus {
+  PLANNED
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+}
+
+enum DocumentCategory {
+  SALES_CONTRACT
+  REGISTRATION
+  LEASE_CONTRACT
+  REPAIR_REPORT
+  FINANCIAL_STATEMENT
+  INSURANCE_POLICY
+  INSPECTION_REPORT
+  OTHER
+}
+
+enum NotificationType {
+  lease_expiry
+  rent_arrears
+  repair_due
+  inspection_due
+  loan_payment
+  insurance_renewal
+  invoice_missing
+  tax_due
+}
+
+enum NotificationPriority {
+  high
+  medium
+  low
+}
+
+enum TaskPriority {
+  high
+  medium
+  low
+}
+
+enum RecruitingMedia {
+  SUUMO
+  HOMES
+  AT_HOME
+  AGENT
+  OTHER
+}
+
+// ─────────────────────────────────────────────────────────────
+// Core entities
+// ─────────────────────────────────────────────────────────────
+
+model User {
+  id           String     @id @default(cuid())
+  email        String     @unique
+  name         String
+  role         UserRole   @default(viewer)
+  department   String?
+  lastLoginAt  DateTime?  @db.Timestamptz(6)
+  createdAt    DateTime   @default(now()) @db.Timestamptz(6)
+  updatedAt    DateTime   @updatedAt @db.Timestamptz(6)
+  deletedAt    DateTime?  @db.Timestamptz(6)
+
+  documents    PropertyDocument[]
+  auditLogs    AuditLog[]
+  acls         PropertyAcl[]
+
+  @@index([role])
+  @@map("users")
+}
+
+model Property {
+  id                    String              @id @default(cuid())
+
+  // Identification
+  buildingCode          String              // 棟NO  (e.g. "a", "sd", "rgt")
+  name                  String              // 物件名
+  roomNumber            String?             // 部屋番号
+
+  // Classification
+  category              PropertyCategory
+  location              PropertyLocation
+  status                PropertyStatus      @default(HOLDING)
+
+  // Address
+  country               String              @default("日本")
+  prefecture            String?
+  address               String?
+
+  // Physical
+  structure             PropertyStructure?
+  floorArea             Decimal?            @db.Decimal(12, 2)
+  landArea              Decimal?            @db.Decimal(12, 2)
+  totalUnits            Int?
+  ownedUnits            Int?
+  floors                Int?
+  constructionDate      DateTime?           @db.Date
+  rightsType            RightsType?
+
+  // Management
+  managementType        ManagementType?
+  managementCompany     String?
+  personInCharge        String?
+
+  // Acquisition (5,400,000.00 style — Decimal(18,2))
+  acquisitionDate       DateTime?           @db.Date
+  purchasePrice         Decimal?            @db.Decimal(18, 2)  // 物件価格
+  acquisitionExpenses   Decimal?            @db.Decimal(18, 2)  // 諸費用
+  acquisitionCostJpy    Decimal             @db.Decimal(18, 2)  // 取得総額(円) — 取得額
+  sellerName            String?
+  brokerageCompany      String?
+  acquisitionMemo       String?
+
+  // FX / overseas
+  localCurrency         CurrencyCode        @default(JPY)
+  exchangeRate          Decimal             @db.Decimal(18, 6) @default(1)
+  acquisitionCostLocal  Decimal?            @db.Decimal(18, 2)
+
+  // Valuation & financing
+  currentValuation      Decimal?            @db.Decimal(18, 2)
+  loanBalance           Decimal?            @db.Decimal(18, 2)
+  ownEquity             Decimal?            @db.Decimal(18, 2)
+  bookValue             Decimal?            @db.Decimal(18, 2)  // 簿価
+  bookValueDate         DateTime?           @db.Date            // 簿価基準日
+  depreciationYearly    Decimal?            @db.Decimal(18, 2)
+  annualPropertyTax     Decimal?            @db.Decimal(18, 2)  // 固都税額 (年額)
+  managementFeeMonthly  Decimal?            @db.Decimal(18, 2)  // 管理費等 (月額)
+
+  // Free text
+  remarks               String?
+  memo                  String?
+
+  createdAt             DateTime            @default(now()) @db.Timestamptz(6)
+  updatedAt             DateTime            @updatedAt @db.Timestamptz(6)
+  deletedAt             DateTime?           @db.Timestamptz(6)
+
+  leases                Lease[]
+  vacancies             Vacancy[]
+  monthlyFinancials     MonthlyFinancial[]
+  repairs               Repair[]
+  documents             PropertyDocument[]
+  tasks                 PropertyTask[]
+  notifications         Notification[]
+  loans                 Loan[]
+  acls                  PropertyAcl[]
+
+  @@unique([buildingCode, roomNumber])
+  @@index([status])
+  @@index([category])
+  @@index([location])
+  @@map("properties")
+}
+
+model PropertyAcl {
+  id          String   @id @default(cuid())
+  propertyId  String
+  userId      String
+  canView     Boolean  @default(true)
+  canEdit     Boolean  @default(false)
+  canDownload Boolean  @default(false)
+  createdAt   DateTime @default(now()) @db.Timestamptz(6)
+
+  property    Property @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([propertyId, userId])
+  @@map("property_acls")
+}
+
+model Lease {
+  id                   String      @id @default(cuid())
+  propertyId           String
+
+  tenantName           String?
+  tenantType           TenantType  @default(INDIVIDUAL)
+  unit                 String?
+  floorArea            Decimal?    @db.Decimal(12, 2)
+
+  startDate            DateTime    @db.Date
+  endDate              DateTime    @db.Date
+  renewalNoticeDate    DateTime?   @db.Date
+
+  monthlyRent          Decimal     @db.Decimal(18, 2)  // 賃料
+  commonAreaFee        Decimal     @default(0) @db.Decimal(18, 2)
+  managementTrustFee   Decimal     @default(0) @db.Decimal(18, 2)  // 管理委託料
+  securityDeposit      Decimal     @default(0) @db.Decimal(18, 2)  // 敷金
+  keyMoney             Decimal     @default(0) @db.Decimal(18, 2)
+  renewalFee           Decimal?    @db.Decimal(18, 2)
+
+  // Rent negotiation tracking (交渉賃料/上昇額/上昇率)
+  negotiatedRent       Decimal?    @db.Decimal(18, 2)
+  rentIncreaseAmount   Decimal?    @db.Decimal(18, 2)
+  rentIncreaseRate     Decimal?    @db.Decimal(6, 4)   // 0.0710 = 7.1%
+
+  guarantorCompany     String?
+  tenantPhone          String?
+  tenantEmail          String?
+
+  status               LeaseStatus @default(ACTIVE)
+  contractFileKey      String?
+
+  notes                String?
+
+  createdAt            DateTime    @default(now()) @db.Timestamptz(6)
+  updatedAt            DateTime    @updatedAt @db.Timestamptz(6)
+  deletedAt            DateTime?   @db.Timestamptz(6)
+
+  property             Property    @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+
+  @@index([propertyId])
+  @@index([status])
+  @@index([endDate])
+  @@map("leases")
+}
+
+model Vacancy {
+  id                  String             @id @default(cuid())
+  propertyId          String
+  unit                String?
+  vacancyStartDate    DateTime           @db.Date
+  expectedEndDate     DateTime?          @db.Date
+  offeringRent        Decimal            @db.Decimal(18, 2)
+  recruitingMedia     RecruitingMedia[]
+  previewCount        Int                @default(0)
+  applicationCount    Int                @default(0)
+  notes               String?
+
+  createdAt           DateTime           @default(now()) @db.Timestamptz(6)
+  updatedAt           DateTime           @updatedAt @db.Timestamptz(6)
+
+  property            Property           @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+
+  @@index([propertyId])
+  @@map("vacancies")
+}
+
+model MonthlyFinancial {
+  id                   String   @id @default(cuid())
+  propertyId           String
+  year                 Int
+  month                Int      // 1..12
+
+  // Income
+  rentalIncome         Decimal  @default(0) @db.Decimal(18, 2)
+  commonAreaFeeIncome  Decimal  @default(0) @db.Decimal(18, 2)
+  parkingIncome        Decimal  @default(0) @db.Decimal(18, 2)
+  keyMoneyIncome       Decimal  @default(0) @db.Decimal(18, 2)
+  renewalFeeIncome     Decimal  @default(0) @db.Decimal(18, 2)
+  otherIncome          Decimal  @default(0) @db.Decimal(18, 2)
+
+  // Operating expenses
+  managementFee        Decimal  @default(0) @db.Decimal(18, 2)  // building/PM fee
+  managementTrustFee   Decimal  @default(0) @db.Decimal(18, 2)  // 管理委託料
+  repairFee            Decimal  @default(0) @db.Decimal(18, 2)
+  insuranceFee         Decimal  @default(0) @db.Decimal(18, 2)
+  propertyTax          Decimal  @default(0) @db.Decimal(18, 2)
+  cityPlanningTax      Decimal  @default(0) @db.Decimal(18, 2)
+  hoaFee               Decimal  @default(0) @db.Decimal(18, 2)
+  waterUtility         Decimal  @default(0) @db.Decimal(18, 2)
+  cleaningFee          Decimal  @default(0) @db.Decimal(18, 2)
+  otherExpenses        Decimal  @default(0) @db.Decimal(18, 2)
+
+  // Financing & non-cash
+  loanRepayment        Decimal  @default(0) @db.Decimal(18, 2)
+  loanInterest         Decimal  @default(0) @db.Decimal(18, 2)
+  depreciationMonthly  Decimal  @default(0) @db.Decimal(18, 2)
+
+  // Occupancy (for occupancy/vacancy-loss metrics)
+  daysInPeriod         Int?
+  occupiedDays         Int?
+
+  createdAt            DateTime @default(now()) @db.Timestamptz(6)
+  updatedAt            DateTime @updatedAt @db.Timestamptz(6)
+
+  property             Property @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+
+  @@unique([propertyId, year, month])
+  @@index([year, month])
+  @@map("monthly_financials")
+}
+
+model Repair {
+  id              String         @id @default(cuid())
+  propertyId      String
+  reportedDate    DateTime       @db.Date
+  completedDate   DateTime?      @db.Date
+  category        RepairCategory
+  description     String
+  contractor      String?
+  costEstimate    Decimal?       @db.Decimal(18, 2)
+  costActual      Decimal?       @db.Decimal(18, 2)
+  status          RepairStatus   @default(PLANNED)
+  warrantyExpiry  DateTime?      @db.Date
+  notes           String?
+
+  createdAt       DateTime       @default(now()) @db.Timestamptz(6)
+  updatedAt       DateTime       @updatedAt @db.Timestamptz(6)
+
+  property        Property       @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+
+  @@index([propertyId])
+  @@index([status])
+  @@map("repairs")
+}
+
+model PropertyDocument {
+  id           String           @id @default(cuid())
+  propertyId   String
+  name         String
+  category     DocumentCategory
+  fileKey      String           // object-storage key
+  fileSize     Int              // bytes
+  mimeType     String?
+  uploadedById String?
+  description  String?
+
+  createdAt    DateTime         @default(now()) @db.Timestamptz(6)
+  updatedAt    DateTime         @updatedAt @db.Timestamptz(6)
+
+  property     Property         @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+  uploadedBy   User?            @relation(fields: [uploadedById], references: [id])
+
+  @@index([propertyId])
+  @@map("property_documents")
+}
+
+model PropertyTask {
+  id           String       @id @default(cuid())
+  propertyId   String
+  title        String
+  description  String?
+  dueDate      DateTime?    @db.Date
+  priority     TaskPriority @default(medium)
+  completed    Boolean      @default(false)
+
+  createdAt    DateTime     @default(now()) @db.Timestamptz(6)
+  updatedAt    DateTime     @updatedAt @db.Timestamptz(6)
+
+  property     Property     @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+
+  @@index([propertyId])
+  @@map("property_tasks")
+}
+
+model Notification {
+  id           String               @id @default(cuid())
+  type         NotificationType
+  propertyId   String?
+  title        String
+  message      String
+  dueDate      DateTime?            @db.Date
+  priority     NotificationPriority @default(medium)
+  read         Boolean              @default(false)
+  actionUrl    String?
+
+  createdAt    DateTime             @default(now()) @db.Timestamptz(6)
+
+  property     Property?            @relation(fields: [propertyId], references: [id], onDelete: SetNull)
+
+  @@index([type])
+  @@index([read])
+  @@map("notifications")
+}
+
+model Loan {
+  id                String   @id @default(cuid())
+  propertyId        String
+  lender            String?
+  principal         Decimal  @db.Decimal(18, 2)
+  outstandingBalance Decimal @db.Decimal(18, 2)
+  interestRate      Decimal  @db.Decimal(8, 6)
+  startDate         DateTime @db.Date
+  endDate           DateTime @db.Date
+  monthlyRepayment  Decimal  @db.Decimal(18, 2)
+  monthlyInterest   Decimal  @db.Decimal(18, 2)
+
+  createdAt         DateTime @default(now()) @db.Timestamptz(6)
+  updatedAt         DateTime @updatedAt @db.Timestamptz(6)
+
+  property          Property @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+
+  @@index([propertyId])
+  @@map("loans")
+}
+
+model FxRate {
+  id        String       @id @default(cuid())
+  date      DateTime     @db.Date
+  base      CurrencyCode
+  quote     CurrencyCode
+  rate      Decimal      @db.Decimal(18, 6)
+
+  @@unique([date, base, quote])
+  @@map("fx_rates")
+}
+
+model AuditLog {
+  id        String   @id @default(cuid())
+  userId    String?
+  entity    String
+  entityId  String
+  action    String
+  diff      Json?
+  at        DateTime @default(now()) @db.Timestamptz(6)
+
+  user      User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([entity, entityId])
+  @@index([at])
+  @@map("audit_log")
+}
