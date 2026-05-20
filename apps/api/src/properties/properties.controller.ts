@@ -7,7 +7,6 @@ import {
   Patch,
   Post,
   Query,
-  UsePipes,
 } from '@nestjs/common'
 import {
   PropertyCreateInput,
@@ -32,14 +31,18 @@ export class PropertiesController {
   }
 
   @Post()
-  @UsePipes(new ZodValidationPipe(PropertyCreateInput))
-  create(@Body() body: PropertyCreateInput) {
+  create(@Body(new ZodValidationPipe(PropertyCreateInput)) body: PropertyCreateInput) {
     return this.svc.create(body)
   }
 
+  // Scope the Zod pipe to the @Body only — otherwise the @UsePipes
+  // decorator runs it against the @Param('id') string too, which fails
+  // with "Expected object, received string" on every PATCH request.
   @Patch(':id')
-  @UsePipes(new ZodValidationPipe(PropertyUpdateInput))
-  update(@Param('id') id: string, @Body() body: PropertyUpdateInput) {
+  update(
+    @Param('id') id: string,
+    @Body(new ZodValidationPipe(PropertyUpdateInput)) body: PropertyUpdateInput,
+  ) {
     return this.svc.update(id, body)
   }
 

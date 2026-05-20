@@ -1,12 +1,24 @@
-import { Search } from 'lucide-react'
-import { useUIStore } from '@/store/uiStore'
-import { cn } from '@/utils/cn'
-import { CurrencyDisplay } from '@/types'
+import { useEffect, useState } from 'react'
+import { Search, TrendingUp } from 'lucide-react'
+import { api } from '@/lib/api'
 
-const CURRENCY_OPTIONS: CurrencyDisplay[] = ['円', 'ドル', '両方']
-
+/**
+ * Header now surfaces the live USD/JPY rate (derived from any USD-denominated
+ * property in the portfolio) instead of the old 円/ドル/両方 display-toggle.
+ * The rate matters because all overseas (NY) properties are entered in USD
+ * and converted to JPY for portfolio aggregation.
+ */
 export function Header({ title }: { title: string }) {
-  const { currencyDisplay, setCurrencyDisplay } = useUIStore()
+  const [rate, setRate] = useState<number | null>(null)
+
+  useEffect(() => {
+    api.portfolio()
+      .then((p) => {
+        const usd = p.items.find((i) => i.localCurrency === 'USD')
+        setRate(usd ? usd.exchangeRate : null)
+      })
+      .catch(() => setRate(null))
+  }, [])
 
   return (
     <header className="h-14 bg-white border-b border-gray-100 flex items-center px-5 gap-4 shrink-0">
@@ -17,21 +29,13 @@ export function Header({ title }: { title: string }) {
         <span className="text-xs text-gray-400">検索...</span>
       </div>
 
-      <div className="flex items-center gap-0.5 bg-gray-100 rounded-md p-0.5">
-        {CURRENCY_OPTIONS.map(opt => (
-          <button
-            key={opt}
-            onClick={() => setCurrencyDisplay(opt)}
-            className={cn(
-              'px-2.5 py-1 rounded text-xs font-medium transition-colors',
-              currencyDisplay === opt
-                ? 'bg-white text-gray-900 shadow-sm'
-                : 'text-gray-500 hover:text-gray-700'
-            )}
-          >
-            {opt}
-          </button>
-        ))}
+      {/* Live FX rate — only USD properties (NY) need conversion */}
+      <div className="flex items-center gap-2 bg-blue-50 border border-blue-100 rounded-md px-3 py-1.5">
+        <TrendingUp size={13} className="text-blue-600" />
+        <span className="text-[11px] text-blue-700 font-medium">USD/JPY</span>
+        <span className="text-xs text-blue-900 font-bold tabular-nums">
+          {rate != null ? `¥${rate.toFixed(2)}` : '—'}
+        </span>
       </div>
 
       <div className="w-7 h-7 rounded-full bg-blue-600 flex items-center justify-center text-[11px] font-bold text-white shrink-0">

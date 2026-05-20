@@ -7,7 +7,6 @@ import {
   Patch,
   Post,
   Query,
-  UsePipes,
 } from '@nestjs/common'
 import {
   LeaseCreateInput,
@@ -32,14 +31,17 @@ export class LeasesController {
   }
 
   @Post()
-  @UsePipes(new ZodValidationPipe(LeaseCreateInput))
-  create(@Body() body: LeaseCreateInput) {
+  create(@Body(new ZodValidationPipe(LeaseCreateInput)) body: LeaseCreateInput) {
     return this.svc.create(body)
   }
 
+  // Scope the Zod pipe to @Body only — `@UsePipes` would also run it
+  // against the @Param('id') string and fail with "Expected object".
   @Patch(':id')
-  @UsePipes(new ZodValidationPipe(LeaseUpdateInput))
-  update(@Param('id') id: string, @Body() body: LeaseUpdateInput) {
+  update(
+    @Param('id') id: string,
+    @Body(new ZodValidationPipe(LeaseUpdateInput)) body: LeaseUpdateInput,
+  ) {
     return this.svc.update(id, body)
   }
 

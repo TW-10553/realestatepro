@@ -51,6 +51,7 @@ interface SeedProperty {
   rightsType:           RightsType
   managementType:       ManagementType
   managementCompany:    string
+  personInCharge:       string
   // Money — when localCurrency === USD, the *Local fields are USD and
   // *Jpy is the converted JPY equivalent at exchangeRate.
   localCurrency:        CurrencyCode
@@ -87,6 +88,7 @@ const properties: SeedProperty[] = [
     rightsType: RightsType.OWNERSHIP,
     managementType: ManagementType.OUTSOURCED,
     managementCompany: 'Midtown Property Mgmt LLC',
+    personInCharge: '田中 智子',
     localCurrency: CurrencyCode.USD,
     exchangeRate: USD_JPY,
     acquisitionCostLocal: 1_250_000,     // $1.25M
@@ -119,6 +121,7 @@ const properties: SeedProperty[] = [
     rightsType: RightsType.SECTIONAL,
     managementType: ManagementType.OUTSOURCED,
     managementCompany: '東京PMサービス株式会社',
+    personInCharge: '佐々木 雄一',
     localCurrency: CurrencyCode.JPY,
     exchangeRate: 1,
     acquisitionCostLocal:  99_300_000,
@@ -151,6 +154,7 @@ const properties: SeedProperty[] = [
     rightsType: RightsType.SECTIONAL,
     managementType: ManagementType.OUTSOURCED,
     managementCompany: '関西アセットマネジメント',
+    personInCharge: '高橋 美咲',
     localCurrency: CurrencyCode.JPY,
     exchangeRate: 1,
     acquisitionCostLocal:  83_200_000,
@@ -183,6 +187,7 @@ const properties: SeedProperty[] = [
     rightsType: RightsType.SECTIONAL,
     managementType: ManagementType.OUTSOURCED,
     managementCompany: '横浜PM',
+    personInCharge: '中村 健一',
     localCurrency: CurrencyCode.JPY,
     exchangeRate: 1,
     acquisitionCostLocal: 179_000_000,
@@ -215,6 +220,7 @@ const properties: SeedProperty[] = [
     rightsType: RightsType.SECTIONAL,
     managementType: ManagementType.OUTSOURCED,
     managementCompany: '九州プロパティマネジメント',
+    personInCharge: '小林 直樹',
     localCurrency: CurrencyCode.JPY,
     exchangeRate: 1,
     acquisitionCostLocal: 120_000_000,
@@ -283,6 +289,7 @@ async function main() {
         rightsType:           r.rightsType,
         managementType:       r.managementType,
         managementCompany:    r.managementCompany,
+        personInCharge:       r.personInCharge,
         acquisitionCostJpy:   acquisitionJpy,
         localCurrency:        r.localCurrency,
         exchangeRate:         r.exchangeRate,

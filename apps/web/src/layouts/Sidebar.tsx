@@ -13,7 +13,6 @@ import { useUIStore } from '@/store/uiStore'
  */
 const NAV = [
   { to: '/dashboard',  icon: LayoutDashboard, label: 'ダッシュボード' },
-  { to: '/portfolio',  icon: BarChart3,       label: 'ポートフォリオ (live)' },
   { to: '/properties', icon: Building2,       label: '物件管理' },
   { to: '/leases',     icon: FileText,        label: 'リース契約' },
   { to: '/revenue',    icon: TrendingUp,      label: '収益・経費' },

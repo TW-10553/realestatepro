@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
-import { AlertCircle, Building2, MapPin, Globe, Search } from 'lucide-react'
+import { useNavigate, Link } from 'react-router-dom'
+import { AlertCircle, Building2, MapPin, Globe, Search, Plus } from 'lucide-react'
 import { Card, CardContent } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { api, type PropertyListItem } from '@/lib/api'
 import { cn } from '@/utils/cn'
@@ -86,7 +87,12 @@ export default function PropertiesPage() {
             </button>
           ))}
         </div>
-        <div className="text-xs text-gray-500">{filtered.length} 件 / 全 {items.length} 件</div>
+        <div className="flex items-center gap-3">
+          <div className="text-xs text-gray-500">{filtered.length} 件 / 全 {items.length} 件</div>
+          <Button asChild size="sm" className="gap-1.5">
+            <Link to="/properties/new"><Plus size={13} /> 新規登録</Link>
+          </Button>
+        </div>
       </div>
 
       {filtered.length === 0 ? (
