@@ -43,10 +43,11 @@ export class YieldService {
     if (!p) throw new NotFoundException(`Property ${propertyId} not found`)
 
     const acquisitionCostJpy = Number(p.acquisitionCostJpy)
-    const bookValue          = p.bookValue ? Number(p.bookValue) : null
-    const ownEquity          = p.ownEquity ? Number(p.ownEquity) : null
-    const annualPropertyTax  = p.annualPropertyTax ? Number(p.annualPropertyTax) : 0
-    const monthlyMgmtFee     = p.managementFeeMonthly ? Number(p.managementFeeMonthly) : 0
+    const purchasePrice      = p.purchasePrice !== null ? Number(p.purchasePrice) : null
+    const bookValue          = p.bookValue !== null ? Number(p.bookValue) : null
+    const ownEquity          = p.ownEquity !== null ? Number(p.ownEquity) : null
+    const annualPropertyTax  = p.annualPropertyTax !== null ? Number(p.annualPropertyTax) : 0
+    const monthlyMgmtFee     = p.managementFeeMonthly !== null ? Number(p.managementFeeMonthly) : 0
     const annualMgmtFee      = monthlyMgmtFee * 12
 
     const activeLease = p.leases[0]
@@ -90,6 +91,7 @@ export class YieldService {
 
     const yields = calcYields({
       acquisitionCostJpy,
+      purchasePrice,
       bookValue,
       ownEquity,
       annualRent,
@@ -106,8 +108,9 @@ export class YieldService {
       prefecture:           p.prefecture,
       localCurrency:        p.localCurrency,
       exchangeRate:         Number(p.exchangeRate),
-      acquisitionCostLocal: p.acquisitionCostLocal ? Number(p.acquisitionCostLocal) : null,
+      acquisitionCostLocal: p.acquisitionCostLocal !== null ? Number(p.acquisitionCostLocal) : null,
       acquisitionCostJpy,
+      purchasePrice,
       bookValue,
       annualRent,
       annualNoi,
